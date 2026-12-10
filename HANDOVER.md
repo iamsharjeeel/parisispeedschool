@@ -18,3 +18,6 @@ Live site had GTM linked to Ads but never sent the conversion label; campaign sh
 - Confirm on a Vercel preview with Tag Assistant / Network that `pagead/conversion` includes label `Yk0uCM35gZ0dEPvogfxE`.
 - Ensure GTM does not also primary-count the same lead conversion.
 - Do not merge until preview verification is done.
+
+## CI note
+Pre-existing axe `color-contrast` on white-on-`#f01b1e` CTAs failed validate on main. Button / mobile-bar backgrounds darkened to `#d01619` so local Playwright is green.
