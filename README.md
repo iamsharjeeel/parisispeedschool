@@ -8,7 +8,7 @@ Production: https://parisispeedschool.vercel.app
 
 Use Node 24 and `npm ci`, then `npm run dev`. Run `npm run lint`, `npm test`, and `npm run build`. Run `CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e` against the production build; Playwright starts a local synthetic webhook. It never sends leads to the business CRM. The managed workspace blocks the external logo CDN, so tests validate its URL and transparent wrapper and verify locally hosted coach images separately.
 
-Google Tag Manager `GTM-KP59SXS6` is installed directly in the shared head and body. Build and run integration tests without Google tag environment variables; the GTM and lead-event checks run unconditionally.
+Google Tag Manager `GTM-KP59SXS6` plus the Google Ads gtag for `AW-18513687675` are installed in the shared head (body noscript for GTM). Lead form success fires Ads conversion `Yk0uCM35gZ0dEPvogfxE` with the server `eventId` (see `docs/ADS-SETUP.md`). Defaults live in `src/lib/google-ads.ts`; optional `NEXT_PUBLIC_GOOGLE_ADS_*` overrides are supported.
 
 ## Production settings
 

@@ -5,7 +5,13 @@ import { CampaignLink as Link } from '@/components/campaign-link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ageGroups, leadSchema, type LeadFields } from '@/lib/lead-schema';
-import { analyticsAllowed, attribution, track } from '@/lib/tracking';
+import {
+  analyticsAllowed,
+  attribution,
+  queuePendingAdsConversion,
+  track,
+  trackAdsConversion,
+} from '@/lib/tracking';
 import { safePagePath } from '@/lib/campaign';
 import { Arrow } from './ui';
 
@@ -65,6 +71,8 @@ export function LeadForm() {
         return;
       }
       track('evaluation_lead_submitted', { event_id: body.eventId });
+      queuePendingAdsConversion(body.eventId);
+      await trackAdsConversion(body.eventId);
       router.push('/thank-you');
     } catch {
       setServerError(

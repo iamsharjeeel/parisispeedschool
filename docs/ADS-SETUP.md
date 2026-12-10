@@ -1,11 +1,34 @@
-# Google Tag Manager and measurement
+# Google Tag Manager and Google Ads conversion
 
-The only installed container is `GTM-KP59SXS6`, using the official head loader and body noscript iframe on every page. Previous direct Google Ads and GA4 installations are removed. Neither installation nor the site's dataLayer events relies on tag environment variables.
+Installed on every page:
 
-Consent defaults deny analytics/ad storage, ad user data, and personalization before GTM loads. Accepting analytics updates measurement storage to granted; ad user data and personalization stay denied. Attribution and form submissions continue to work without analytics consent.
+- GTM container `GTM-KP59SXS6` (official head loader + body noscript)
+- Direct Google Ads gtag.js for `AW-18513687675` (defaults in `src/lib/google-ads.ts`; overridable with `NEXT_PUBLIC_GOOGLE_ADS_ID` / `NEXT_PUBLIC_GOOGLE_ADS_LABEL`)
 
-After the CRM webhook accepts a lead, the site pushes `evaluation_lead_submitted` with the server `event_id` to `window.dataLayer`, subject to analytics consent. The same event ID is suppressed on repeat attempts and receipt-page refreshes. Rejected submissions and direct thank-you visits do not count.
+The direct Ads tag is the reliable conversion path. GTM may still hold other tags; do not also fire the same lead conversion as a primary action from GTM or an imported GA4 event.
 
-Configure the Google Ads/GA4 tags inside this GTM container using the `evaluation_lead_submitted` Custom Event trigger. Use `event_id` as the Ads transaction ID and avoid counting both a direct Ads conversion and an imported GA4 conversion as primary for the same lead. Require consent for each tag.
+## Consent Mode v2
 
-GCLID and allowlisted UTM/campaign parameters remain attached to the CRM request. Browser attribution storage remains consent-controlled. No contact or athlete details are included in site analytics events.
+Defaults are **granted** outside the EEA/UK/Switzerland, and **denied** inside those regions (`wait_for_update: 500`). The cookie banner still updates consent via `gtag('consent','update',…)` on accept/decline. Denied visitors can still send cookieless conversion pings.
+
+Accept grants `analytics_storage` and `ad_storage` (ad user data / personalization stay denied). Decline denies all four and clears recognizable first-party Google cookies.
+
+## Lead conversion
+
+After `/api/leads` accepts a submission (`accepted === true` + `eventId`), the site:
+
+1. Pushes `evaluation_lead_submitted` + `event_id` to `dataLayer` **only if** analytics cookies were allowed (unchanged).
+2. Always calls `gtag('event','conversion',{ send_to:'AW-18513687675/Yk0uCM35gZ0dEPvogfxE', value:1.0, currency:'USD', transaction_id:eventId })` — **not** gated on the cookie banner.
+3. Waits for `event_callback` (1s timeout fallback), then routes to `/thank-you`.
+4. Keeps a pending `eventId` so `/thank-you` can flush once if needed; session + in-memory dedupe prevent refresh double-counts.
+
+Rejected submissions and direct thank-you visits do not convert.
+
+## Verify on a preview
+
+1. Open the preview with Tag Assistant or DevTools Network.
+2. Submit the evaluation form successfully.
+3. Confirm a request to `googleadservices.com/pagead/conversion` (or gtag conversion) whose label includes `Yk0uCM35gZ0dEPvogfxE`, with the server `eventId` as transaction id.
+4. Refresh `/thank-you` and confirm the conversion is not sent again.
+
+GCLID and allowlisted UTM/campaign parameters remain on the CRM request. No contact or athlete details are sent to Google tags. Enhanced conversions stay off.

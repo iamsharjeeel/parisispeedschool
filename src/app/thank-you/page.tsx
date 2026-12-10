@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
+import { AdsConversion } from '@/components/ads-conversion';
 import { CampaignLink as Link } from '@/components/campaign-link';
 import { validReceipt } from '@/lib/lead-service';
 import { Arrow, PhoneIcon } from '@/components/ui';
@@ -11,6 +12,7 @@ export default async function ThankYou() {
   const received = validReceipt((await cookies()).get('parisi_receipt')?.value);
   return (
     <main id="main" className="thank-you">
+      {received ? <AdsConversion /> : null}
       <div className="container">
         <div className="thank-you-inner">
           <p className="eyebrow">
