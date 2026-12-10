@@ -108,7 +108,7 @@ select:focus-visible {
   flex-shrink: 0;
 }
 .button {
-  background: var(--red);
+  background: #d01619;
   color: white;
   display: inline-flex;
   align-items: center;
@@ -125,14 +125,14 @@ select:focus-visible {
     transform 0.18s;
 }
 .button:hover {
-  background: var(--red);
+  background: #c40e11;
   transform: translateY(-2px);
 }
 .button svg {
   flex-shrink: 0;
 }
 .button:disabled {
-  background: var(--red);
+  background: #d01619;
   transform: none;
   color: white;
 }
@@ -2400,7 +2400,7 @@ select:focus-visible {
     font-size: 12px;
   }
   .mobile-bottom a:last-child {
-    background: var(--red);
+    background: #d01619;
     color: white;
     justify-content: space-between;
     padding: 12px 20px;

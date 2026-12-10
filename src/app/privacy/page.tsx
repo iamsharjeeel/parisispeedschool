@@ -63,12 +63,16 @@ export default function Privacy() {
           If you allow analytics, campaign attribution may be held in your
           browser’s session storage for up to 30 minutes, or until the tab
           closes. Your cookie preference is stored locally for 180 days. The
-          Google base tag loads when you visit, with analytics and advertising
-          cookie storage denied by default. It can send cookieless measurement
+          Google tags load when you visit. In the EEA, UK, and Switzerland,
+          analytics and advertising cookie storage start denied; elsewhere they
+          start granted for this US local business. Your banner choice updates
+          that consent. Denied storage can still send cookieless measurement
           signals to Google. Allowing analytics enables measurement cookies and
-          the site’s analytics events. No guardian name, email, phone number, or
-          athlete details are included in those events. Enhanced conversions and
-          advertising personalization remain disabled.
+          the site’s analytics events. Successful evaluation requests also send
+          a Google Ads conversion with a server event ID, not contact details.
+          No guardian name, email, phone number, or athlete details are included
+          in those events. Enhanced conversions and advertising personalization
+          remain disabled.
         </p>
         <p>
           You can change your choice at any time using <PrivacySettings />.

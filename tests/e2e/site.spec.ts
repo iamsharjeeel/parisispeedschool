@@ -50,7 +50,23 @@ test.beforeEach(async ({ request, page }) => {
     (route) =>
       route.fulfill({
         contentType: 'application/javascript',
-        body: '/* Google script isolated in local integration tests; queue calls remain observable. */',
+        body: `
+/* Google scripts isolated in local integration tests; queue calls remain observable. */
+(function () {
+  var previous = window.gtag;
+  window.gtag = function () {
+    var args = arguments;
+    if (typeof previous === 'function') previous.apply(null, args);
+    else {
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push(args);
+    }
+    var payload = args[2];
+    if (args[0] === 'event' && payload && typeof payload.event_callback === 'function') {
+      payload.event_callback();
+    }
+  };
+})();`,
       }),
   );
 });
@@ -192,10 +208,13 @@ test('confirmed lead preserves attribution, fires one event, and shows signed re
       JSON.stringify({ allowed: true, at: Date.now() }),
     );
     (window as unknown as { recordedEvents: unknown[][] }).recordedEvents = [];
-    window.gtag = (...args: unknown[]) =>
+    window.gtag = (...args: unknown[]) => {
       (
         window as unknown as { recordedEvents: unknown[][] }
       ).recordedEvents.push(args);
+      const payload = args[2] as { event_callback?: () => void } | undefined;
+      payload?.event_callback?.();
+    };
   });
   await page.goto(
     '/?gclid=synthetic-click&utm_source=google&utm_campaign=test-campaign&campaign_id=123&gbraid=test-gbraid&wbraid=test-wbraid&adgroup_id=456',
@@ -216,6 +235,22 @@ test('confirmed lead preserves attribution, fires one event, and shows signed re
   expect(JSON.stringify(events)).not.toContain('Test Guardian');
   const received = (await (await request.get(`${fixture}/leads`)).json()).leads;
   expect(received).toHaveLength(1);
+  expect(events.filter((e) => e[1] === 'evaluation_lead_submitted')[0][2])
+    .toMatchObject({ event_id: received[0].eventId });
+  const adsConversions = (
+    await page.evaluate(
+      () =>
+        (window as unknown as { recordedEvents: unknown[][] }).recordedEvents ||
+        [],
+    )
+  ).filter((entry) => entry[0] === 'event' && entry[1] === 'conversion');
+  expect(adsConversions).toHaveLength(1);
+  expect(adsConversions[0][2]).toMatchObject({
+    send_to: 'AW-18513687675/Yk0uCM35gZ0dEPvogfxE',
+    value: 1.0,
+    currency: 'USD',
+    transaction_id: received[0].eventId,
+  });
   expect(received[0].attribution).toMatchObject({
     gclid: 'synthetic-click',
     utm_campaign: 'test-campaign',
@@ -252,6 +287,58 @@ test('confirmed lead preserves attribution, fires one event, and shows signed re
   expect(
     reloaded.filter((e) => e[1] === 'evaluation_lead_submitted'),
   ).toHaveLength(0);
+  const reloadedAds = (
+    await page.evaluate(
+      () =>
+        (window as unknown as { recordedEvents: unknown[][] }).recordedEvents ||
+        [],
+    )
+  ).filter((entry) => entry[0] === 'event' && entry[1] === 'conversion');
+  expect(reloadedAds).toHaveLength(0);
+});
+test('Ads conversion fires without cookie-banner consent', async ({
+  page,
+  request,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'parisi-consent',
+      JSON.stringify({ allowed: false, at: Date.now() }),
+    );
+    (window as unknown as { recordedEvents: unknown[][] }).recordedEvents = [];
+    window.gtag = (...args: unknown[]) => {
+      (
+        window as unknown as { recordedEvents: unknown[][] }
+      ).recordedEvents.push(args);
+      const payload = args[2] as { event_callback?: () => void } | undefined;
+      payload?.event_callback?.();
+    };
+  });
+  await page.goto('/');
+  await completeForm(page);
+  await page
+    .getByRole('button', { name: 'Request my free evaluation' })
+    .click();
+  await expect(page).toHaveURL(/\/thank-you$/);
+  const received = (await (await request.get(`${fixture}/leads`)).json()).leads;
+  expect(received).toHaveLength(1);
+  expect(
+    (await recordedAnalytics(page)).filter(
+      (e) => e[1] === 'evaluation_lead_submitted',
+    ),
+  ).toHaveLength(0);
+  const adsConversions = (
+    await page.evaluate(
+      () =>
+        (window as unknown as { recordedEvents: unknown[][] }).recordedEvents ||
+        [],
+    )
+  ).filter((entry) => entry[0] === 'event' && entry[1] === 'conversion');
+  expect(adsConversions).toHaveLength(1);
+  expect(adsConversions[0][2]).toMatchObject({
+    send_to: 'AW-18513687675/Yk0uCM35gZ0dEPvogfxE',
+    transaction_id: received[0].eventId,
+  });
 });
 test('direct thank-you visits cannot claim success or record conversions', async ({
   page,
@@ -287,7 +374,7 @@ test('declining consent keeps analytics and attribution storage off', async ({
     .evaluateAll((scripts) =>
       scripts.map((script) => (script as HTMLScriptElement).src),
     );
-  expect([...new Set(external)]).toEqual(loaders);
+  expect([...new Set(external)].sort()).toEqual([...loaders].sort());
   const events = await page.evaluate(() =>
     (window.dataLayer || [])
       .map((entry) => Array.from(entry as ArrayLike<unknown>))
@@ -494,7 +581,7 @@ test('campaign context survives internal navigation without analytics storage', 
   });
 });
 
-test('only the supplied GTM container is installed in the head and immediately after body', async ({
+test('GTM and the Google Ads gtag are installed in the head with the body noscript', async ({
   request,
 }) => {
   for (const path of [
@@ -515,18 +602,20 @@ test('only the supplied GTM container is installed in the head and immediately a
     const head = html.split('</head>')[0];
     expect(head, path).toContain('GTM-KP59SXS6');
     expect(head, path).toContain('https://www.googletagmanager.com/gtm.js?id=');
+    expect(head, path).toContain('AW-18513687675');
+    expect(head, path).toContain(
+      'https://www.googletagmanager.com/gtag/js?id=AW-18513687675',
+    );
     const bodyStart = html.match(/<body[^>]*>([\s\S]{0,500})/)?.[1] || '';
     // Next inserts its hidden streaming boundary before authored body content.
     expect(bodyStart, path).toMatch(
       /^(?:<div hidden="">[\s\S]*?<\/div>)?<noscript><iframe src="https:\/\/www.googletagmanager.com\/ns.html\?id=GTM-KP59SXS6"/,
     );
-    expect(html, path).not.toContain('AW-18513687675');
     expect(html, path).not.toContain('G-RRL9JLXCKK');
-    expect(html, path).not.toContain('googletagmanager.com/gtag/js');
   }
 });
 
-test('the supplied GTM head snippet executes once without CSP errors or duplicate loaders', async ({
+test('GTM and Ads loaders execute once without CSP errors or duplicate loaders', async ({
   browser,
 }) => {
   const context = await browser.newContext();
@@ -534,6 +623,12 @@ test('the supplied GTM head snippet executes once without CSP errors or duplicat
     route.fulfill({
       contentType: 'application/javascript',
       body: 'window.__parisiGtmLoads = (window.__parisiGtmLoads || 0) + 1;',
+    }),
+  );
+  await context.route('https://www.googletagmanager.com/gtag/js?*', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: 'window.__parisiGtagLoads = (window.__parisiGtagLoads || 0) + 1;',
     }),
   );
   const page = await context.newPage();
@@ -555,13 +650,35 @@ test('the supplied GTM head snippet executes once without CSP errors or duplicat
       ),
     )
     .toBe(1);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __parisiGtagLoads?: number })
+            .__parisiGtagLoads || 0,
+      ),
+    )
+    .toBe(1);
   const defaults = await page.evaluate(() =>
-    Array.from((window.dataLayer || [])[0] as ArrayLike<unknown>),
+    (window.dataLayer || [])
+      .map((entry) => Array.from(entry as ArrayLike<unknown>))
+      .filter((entry) => entry[0] === 'consent' && entry[1] === 'default'),
   );
-  expect(defaults).toMatchObject([
+  expect(defaults[0]).toMatchObject([
     'consent',
     'default',
     {
+      analytics_storage: 'granted',
+      ad_storage: 'granted',
+      ad_user_data: 'granted',
+      ad_personalization: 'granted',
+    },
+  ]);
+  expect(defaults[1]).toMatchObject([
+    'consent',
+    'default',
+    {
+      region: expect.arrayContaining(['GB', 'CH', 'DE', 'FR']),
       analytics_storage: 'denied',
       ad_storage: 'denied',
       ad_user_data: 'denied',
@@ -573,6 +690,12 @@ test('the supplied GTM head snippet executes once without CSP errors or duplicat
   ).toHaveAttribute(
     'src',
     'https://www.googletagmanager.com/gtm.js?id=GTM-KP59SXS6',
+  );
+  await expect(
+    page.locator('script[src*="googletagmanager.com/gtag/js"]'),
+  ).toHaveAttribute(
+    'src',
+    'https://www.googletagmanager.com/gtag/js?id=AW-18513687675',
   );
   await page
     .getByRole('button', { name: 'Allow analytics', exact: true })
@@ -601,11 +724,17 @@ test('the supplied GTM head snippet executes once without CSP errors or duplicat
   ).toHaveCount(1);
   await expect(
     page.locator('script[src*="googletagmanager.com/gtag/js"]'),
-  ).toHaveCount(0);
+  ).toHaveCount(1);
   expect(
     await page.evaluate(
       () =>
         (window as unknown as { __parisiGtmLoads?: number }).__parisiGtmLoads,
+    ),
+  ).toBe(1);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __parisiGtagLoads?: number }).__parisiGtagLoads,
     ),
   ).toBe(1);
   expect(errors).toEqual([]);
